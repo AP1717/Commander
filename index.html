@@ -41,6 +41,8 @@
 		.player-card table { margin-top: 4px; font-size: 13px; }
 		.player-card details { margin-top: 12px; border-top: 1px solid #eee; padding-top: 8px; }
 		.player-card summary { cursor: pointer; font-weight: bold; font-size: 13px; color: #1971c2; }
+		.player-pills { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 15px; }
+		.sub-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 15px; margin-top: 15px; }
 	</style>
 </head>
 <body>
@@ -129,9 +131,14 @@
 		</div>
 	</div>
 
-	<!-- Player Summary Cards -->
-	<h2>Player Summary Cards</h2>
-	<div id="player-cards-container" class="cards-grid"></div>
+	<!-- Player Summary & Deep Dive Section -->
+	<div class="card">
+		<div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px;">
+			<h2 style="margin: 0;">Player Summary & Commander Deep Dive</h2>
+			<div id="player-selector-pills" class="player-pills" style="margin-bottom: 0;"></div>
+		</div>
+		<div id="player-deep-dive-container"></div>
+	</div>
 
 	<!-- Table 2: Games Log -->
 	<div class="card">
