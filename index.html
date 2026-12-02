@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>Commander Pod Tracker</title>
+	<script src="https://jsdelivr.net"></script>
+	<style>
+		body { font-family: system-ui, sans-serif; max-width: 800px; margin: 20px auto; padding: 0 15px; }
+		select, input, button { font-size: 16px; padding: 8px; margin: 4px 0; cursor: pointer; }
+		.card { border: 1px solid #ccc; border-radius: 8px; padding: 15px; margin-bottom: 20px; }
+		.active-game { background: #f8f9fa; border-color: #2b8a3e; }
+		.seat-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+		table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+		th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+	</style>
+</head>
+<body>
+
+	<!-- Active Games Section (Appears automatically when a game is in progress) -->
+	<div id="active-games-container"></div>
+
+	<!-- Step 1: Start Game Form -->
+	<div class="card">
+		<h2>Start New Game</h2>
+		<form id="start-game-form">
+			<label>Year: <input type="number" id="year" value="2026" required style="width: 80px;"></label>
+			<div id="seats-container"></div>
+			<button type="submit">Start Game (Save Turn Order)</button>
+		</form>
+	</div>
+
+	<!-- Stats Dashboard -->
+	<div class="card">
+		<h2>Overall Player Stats</h2>
+		<table id="stats-table">
+			<thead><tr><th>Player</th><th>Games</th><th>Wins</th><th>Win %</th></tr></thead>
+			<tbody></tbody>
+		</table>
+	</div>
+
+	<script src="app.js"></script>
+</body>
+</html>
