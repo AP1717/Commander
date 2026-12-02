@@ -15,6 +15,7 @@ let showOverallSeats = false;
 let showCmdSeats = false;
 
 async function init() {
+	document.getElementById('year').value = new Date().getFullYear();
 	await fetchRoster();
 	buildSeatInputs();
 	refreshDashboard();
@@ -220,6 +221,7 @@ document.getElementById('start-game-form').addEventListener('submit', async (e) 
 	if (seatErr) return alert('Error saving seats: ' + seatErr.message);
 
 	e.target.reset();
+	document.getElementById('year').value = new Date().getFullYear();
 	buildSeatInputs();
 	refreshDashboard();
 });
@@ -681,10 +683,12 @@ function renderPlayerDeepDive(rows) {
 			</div>
 			<div class="theme-dusty">
 				<div class="card-section-title">Longest Unplayed (Active)</div>
-				<table>
-					<thead><tr><th>Commander</th><th>Last Played</th><th>Games Ago</th></tr></thead>
-					<tbody>${dustyRowsHtml}</tbody>
-				</table>
+				<div class="table-wrap">
+					<table>
+						<thead><tr><th>Commander</th><th>Last Played</th><th>Games Ago</th></tr></thead>
+						<tbody>${dustyRowsHtml}</tbody>
+					</table>
+				</div>
 			</div>
 		</div>
 	`;
