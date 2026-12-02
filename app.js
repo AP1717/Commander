@@ -207,9 +207,8 @@ let activeFilters = {
 	podSize: 'all'
 };
 
-// Fetch data once from Supabase, build Year buttons, and apply filters
 async function loadTables() {
-	const { data: rows } = await db.from('game_stats_view').select('*');
+	const { data: rows } = await db.from('game_stats_view').select('*').range(0, 9999);
 	allStatsRows = rows || [];
 
 	buildYearFilterButtons();
@@ -261,6 +260,7 @@ function applyFiltersAndRender() {
 	});
 
 	renderOverallTable(filteredRows);
+	renderPlayerCards(filteredRows);
 	renderGamesTable(filteredRows);
 }
 
@@ -395,6 +395,203 @@ function renderGamesTable(rows) {
 				<td class="winner-cell">${g.winner}</td>
 			</tr>
 		`).join('');
+}
+
+function renderPlayerCards(rows) {
+	const container = document.getElementById('player-cards-container');
+	if (!rows || rows.length === 0) {
+		container.innerHTML = `<div class="card">No player data matches this filter combination.</div>`;
+		return;
+	}
+
+	const players = {};
+
+	rows.forEach(r => {
+		if (!players[r.player_name]) {
+			players[r.player_name] = {
+				name: r.player_name,
+				games: 0,
+				wins: 0,
+				commanders: {},
+				pods: { 3: { games: 0, wins: 0 }, 4: { games: 0, wins: 0 } },
+				seats: {
+					1: { games: 0, wins: 0 },
+					2: { games: 0, wins: 0 },
+					3: { games: 0, wins: 0 },
+					4: { games: 0, wins: 0 }
+				},
+				years: {}
+			};
+		}
+
+		const p = players[r.player_name];
+		p.games++;
+		if (r.is_winner) p.wins++;
+
+		// Commander tracking (+ earliest game_number for tie-breaking)
+		if (!p.commanders[r.commander]) {
+			p.commanders[r.commander] = {
+				name: r.commander,
+				games: 0,
+				wins: 0,
+				earliestGame: r.game_number
+			};
+		}
+		const cmd = p.commanders[r.commander];
+		cmd.games++;
+		if (r.is_winner) cmd.wins++;
+		if (r.game_number < cmd.earliestGame) cmd.earliestGame = r.game_number;
+
+		// Pod size tracking
+		if (p.pods[r.pod_size]) {
+			p.pods[r.pod_size].games++;
+			if (r.is_winner) p.pods[r.pod_size].wins++;
+		}
+
+		// Seat tracking
+		if (p.seats[r.seat_order]) {
+			p.seats[r.seat_order].games++;
+			if (r.is_winner) p.seats[r.seat_order].wins++;
+		}
+
+		// Year tracking
+		if (!p.years[r.year]) p.years[r.year] = { games: 0, wins: 0 };
+		p.years[r.year].games++;
+		if (r.is_winner) p.years[r.year].wins++;
+	});
+
+	container.innerHTML = Object.values(players)
+		.sort((a, b) => b.wins - a.wins || b.games - a.games)
+		.map(p => {
+			// 1. Top Commander: >= 8% of player's games, highest win rate, tie -> earliest game_number
+			const minGamesRequired = p.games * 0.08;
+			const eligibleCommanders = Object.values(p.commanders)
+				.filter(c => c.games >= minGamesRequired)
+				.sort((a, b) => {
+					const rateA = a.wins / a.games;
+					const rateB = b.wins / b.games;
+					if (rateB !== rateA) return rateB - rateA;
+					return a.earliestGame - b.earliestGame;
+				});
+
+			const topCmd = eligibleCommanders[0];
+			const topCmdDisplay = topCmd
+				? `${topCmd.name} (${formatPct(topCmd.wins, topCmd.games)})`
+				: 'N/A (< 8% threshold)';
+
+			// 2. Favourite Seat: highest win rate among seats played (tie -> earlier seat)
+			const playedSeats = Object.entries(p.seats)
+				.filter(([, s]) => s.games > 0)
+				.sort((a, b) => {
+					const rateA = a[1].wins / a[1].games;
+					const rateB = b[1].wins / b[1].games;
+					if (rateB !== rateA) return rateB - rateA;
+					return parseInt(a[0]) - parseInt(b[0]);
+				});
+
+			const favSeat = playedSeats[0];
+			const favSeatDisplay = favSeat
+				? `Seat ${favSeat[0]} (${formatPct(favSeat[1].wins, favSeat[1].games)})`
+				: '-';
+
+			// Commander rows sorted by games played, then wins
+			const cmdRowsHtml = Object.values(p.commanders)
+				.sort((a, b) => b.games - a.games || b.wins - a.wins)
+				.map(c => `
+					<tr>
+						<td>${c.name}</td>
+						<td>${c.games}</td>
+						<td>${c.wins}</td>
+						<td>${formatPct(c.wins, c.games)}</td>
+					</tr>
+				`).join('');
+
+			// Pod rows
+			const podRowsHtml = [3, 4].map(size => `
+				<tr>
+					<td>${size}-Pod</td>
+					<td>${p.pods[size].games}</td>
+					<td>${p.pods[size].wins}</td>
+					<td>${formatPct(p.pods[size].wins, p.pods[size].games)}</td>
+				</tr>
+			`).join('');
+
+			// Seat rows
+			const seatRowsHtml = [1, 2, 3, 4].map(seat => `
+				<tr>
+					<td>Seat ${seat}</td>
+					<td>${p.seats[seat].games}</td>
+					<td>${p.seats[seat].wins}</td>
+					<td>${formatPct(p.seats[seat].wins, p.seats[seat].games)}</td>
+				</tr>
+			`).join('');
+
+			// Year rows (sorted newest year first)
+			const yearRowsHtml = Object.entries(p.years)
+				.sort((a, b) => parseInt(b[0]) - parseInt(a[0]))
+				.map(([yr, yStats]) => `
+					<tr>
+						<td>${yr}</td>
+						<td>${yStats.games}</td>
+						<td>${yStats.wins}</td>
+						<td>${formatPct(yStats.wins, yStats.games)}</td>
+					</tr>
+				`).join('');
+
+			return `
+				<div class="player-card">
+					<h3>${p.name}</h3>
+					<div class="quick-stats">
+						<div class="stat-box">
+							<div class="stat-label">Games Played</div>
+							<div class="stat-val">${p.games}</div>
+						</div>
+						<div class="stat-box">
+							<div class="stat-label">Win Rate</div>
+							<div class="stat-val">${formatPct(p.wins, p.games)} (${p.wins}W)</div>
+						</div>
+						<div class="stat-box">
+							<div class="stat-label">Top Commander</div>
+							<div class="stat-val">${topCmdDisplay}</div>
+						</div>
+						<div class="stat-box">
+							<div class="stat-label">Favourite Seat</div>
+							<div class="stat-val">${favSeatDisplay}</div>
+						</div>
+					</div>
+
+					<div class="card-section-title">Commanders</div>
+					<div class="table-wrap">
+						<table>
+							<thead><tr><th>Commander</th><th>Games</th><th>Wins</th><th>Win %</th></tr></thead>
+							<tbody>${cmdRowsHtml}</tbody>
+						</table>
+					</div>
+
+					<details>
+						<summary>Pod, Seat & Year Breakdowns</summary>
+						
+						<div class="card-section-title">By Pod Size</div>
+						<table>
+							<thead><tr><th>Pod</th><th>Games</th><th>Wins</th><th>Win %</th></tr></thead>
+							<tbody>${podRowsHtml}</tbody>
+						</table>
+
+						<div class="card-section-title">By Seat</div>
+						<table>
+							<thead><tr><th>Seat</th><th>Games</th><th>Wins</th><th>Win %</th></tr></thead>
+							<tbody>${seatRowsHtml}</tbody>
+						</table>
+
+						<div class="card-section-title">By Year</div>
+						<table>
+							<thead><tr><th>Year</th><th>Games</th><th>Wins</th><th>Win %</th></tr></thead>
+							<tbody>${yearRowsHtml}</tbody>
+						</table>
+					</details>
+				</div>
+			`;
+		}).join('');
 }
 
 init();
