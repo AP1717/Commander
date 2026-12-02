@@ -26,6 +26,11 @@
 		tfoot td { font-weight: bold; background: #f8f9fa !important; border-top: 2px solid #999; }
 		.hidden { display: none; }
 		.winner-cell { font-weight: bold; color: #2b8a3e; }
+		.filter-bar { display: flex; gap: 20px; flex-wrap: wrap; align-items: center; background: #f8f9fa; }
+		.filter-group { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+		.filter-btn { padding: 6px 12px; font-size: 14px; border-radius: 20px; border: 1px solid #ced4da; background: #fff; }
+		.filter-btn.active { background: #1971c2; color: #fff; border-color: #1971c2; font-weight: bold; }
+
 	</style>
 </head>
 <body>
@@ -70,6 +75,20 @@
 			<div id="seats-container"></div>
 			<button type="submit" class="primary">Start Game (Save Turn Order)</button>
 		</form>
+	</div>
+
+	<!-- Combinable Filter Bar -->
+	<div class="card filter-bar">
+		<div class="filter-group">
+			<strong>Year:</strong>
+			<div id="year-filters" class="filter-group"></div>
+		</div>
+		<div class="filter-group">
+			<strong>Pod Size:</strong>
+			<button type="button" class="filter-btn active" data-pod="all">All Pods</button>
+			<button type="button" class="filter-btn" data-pod="3">3-Pod Only</button>
+			<button type="button" class="filter-btn" data-pod="4">4-Pod Only</button>
+		</div>
 	</div>
 
 	<!-- Table 1: Overall Stats -->

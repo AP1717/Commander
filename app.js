@@ -201,13 +201,67 @@ function formatPct(wins, games) {
 	return games > 0 ? ((wins / games) * 100).toFixed(1) + '%' : '-';
 }
 
-// Build Both Overall Stats Table & Games Log Table
+let allStatsRows = [];
+let activeFilters = {
+	year: 'all',
+	podSize: 'all'
+};
+
+// Fetch data once from Supabase, build Year buttons, and apply filters
 async function loadTables() {
 	const { data: rows } = await db.from('game_stats_view').select('*');
-	if (!rows) return;
+	allStatsRows = rows || [];
 
-	renderOverallTable(rows);
-	renderGamesTable(rows);
+	buildYearFilterButtons();
+	applyFiltersAndRender();
+}
+
+function buildYearFilterButtons() {
+	const container = document.getElementById('year-filters');
+	const years = [...new Set(allStatsRows.map(r => r.year))].sort((a, b) => b - a);
+
+	// Reset to 'all' if the currently selected year no longer exists
+	if (activeFilters.year !== 'all' && !years.includes(activeFilters.year)) {
+		activeFilters.year = 'all';
+	}
+
+	const buttons = [
+		`<button type="button" class="filter-btn ${activeFilters.year === 'all' ? 'active' : ''}" data-year="all">All Time</button>`,
+		...years.map(y => `<button type="button" class="filter-btn ${activeFilters.year === y ? 'active' : ''}" data-year="${y}">${y}</button>`)
+	];
+
+	container.innerHTML = buttons.join('');
+
+	container.querySelectorAll('.filter-btn').forEach(btn => {
+		btn.addEventListener('click', () => {
+			activeFilters.year = btn.dataset.year === 'all' ? 'all' : parseInt(btn.dataset.year);
+			container.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+			btn.classList.add('active');
+			applyFiltersAndRender();
+		});
+	});
+}
+
+// Handle Pod Size filter clicks
+document.querySelectorAll('[data-pod]').forEach(btn => {
+	btn.addEventListener('click', () => {
+		activeFilters.podSize = btn.dataset.pod === 'all' ? 'all' : parseInt(btn.dataset.pod);
+		document.querySelectorAll('[data-pod]').forEach(b => b.classList.remove('active'));
+		btn.classList.add('active');
+		applyFiltersAndRender();
+	});
+});
+
+// Combine Year + Pod Size filters and update both tables
+function applyFiltersAndRender() {
+	const filteredRows = allStatsRows.filter(r => {
+		const matchesYear = activeFilters.year === 'all' || r.year === activeFilters.year;
+		const matchesPod = activeFilters.podSize === 'all' || r.pod_size === activeFilters.podSize;
+		return matchesYear && matchesPod;
+	});
+
+	renderOverallTable(filteredRows);
+	renderGamesTable(filteredRows);
 }
 
 function renderOverallTable(rows) {
@@ -218,7 +272,6 @@ function renderOverallTable(rows) {
 		3: { games: 0, wins: 0 },
 		4: { games: 0, wins: 0 }
 	};
-	let totalGames = 0;
 	let totalWins = 0;
 
 	rows.forEach(r => {
@@ -248,10 +301,15 @@ function renderOverallTable(rows) {
 		}
 	});
 
-	// Count unique completed games for the footer total
-	totalGames = new Set(rows.map(r => r.game_id)).size;
+	const totalGames = new Set(rows.map(r => r.game_id)).size;
 
 	const tbody = document.querySelector('#overall-table tbody');
+	if (totalGames === 0) {
+		tbody.innerHTML = `<tr><td colspan="16">No completed games match this filter combination.</td></tr>`;
+		document.querySelector('#overall-table tfoot').innerHTML = '';
+		return;
+	}
+
 	tbody.innerHTML = Object.entries(playerStats)
 		.sort((a, b) => b[1].wins - a[1].wins || b[1].games - a[1].games)
 		.map(([name, p]) => `
@@ -275,7 +333,6 @@ function renderOverallTable(rows) {
 			</tr>
 		`).join('');
 
-	// Footer Row: Total Seat 1-4 Games, Wins, and Win Rates
 	const tfoot = document.querySelector('#overall-table tfoot');
 	tfoot.innerHTML = `
 		<tr>
@@ -318,7 +375,14 @@ function renderGamesTable(rows) {
 	});
 
 	const tbody = document.querySelector('#games-table tbody');
-	tbody.innerHTML = Object.values(gamesMap)
+	const gamesList = Object.values(gamesMap);
+
+	if (gamesList.length === 0) {
+		tbody.innerHTML = `<tr><td colspan="7">No completed games match this filter combination.</td></tr>`;
+		return;
+	}
+
+	tbody.innerHTML = gamesList
 		.sort((a, b) => b.game_number - a.game_number)
 		.map(g => `
 			<tr>
@@ -328,7 +392,7 @@ function renderGamesTable(rows) {
 				<td>${g.seats[2] || '-'}</td>
 				<td>${g.seats[3] || '-'}</td>
 				<td>${g.seats[4] || '-'}</td>
-				<td>${g.winner}</td>
+				<td class="winner-cell">${g.winner}</td>
 			</tr>
 		`).join('');
 }
