@@ -549,14 +549,19 @@ function renderPlayerDeepDive(rows) {
 	});
 	const globalMaxGame = allStatsRows.reduce((max, r) => Math.max(max, r.game_number), 0);
 
-	const dusty = allDecks
+	const dustyDecks = allDecks
 		.filter(d => d.player_id === selectedPlayerId && d.is_active)
 		.map(d => ({ name: d.commander, lastGame: allTimeLatestByDeck[d.id] || 0 }))
-		.sort((a, b) => a.lastGame - b.lastGame)[0];
+		.sort((a, b) => a.lastGame - b.lastGame)
+		.slice(0, 3);
 
-	const dustyDeckHtml = dusty
-		? `<div class="stat-val">${dusty.name}</div><div class="stat-sub">${dusty.lastGame === 0 ? 'Never played yet!' : `Last played: Game #${dusty.lastGame} (${globalMaxGame - dusty.lastGame} games ago)`}</div>`
-		: `<div class="stat-val">-</div>`;
+	const dustyRowsHtml = dustyDecks.length > 0
+		? dustyDecks.map(d => {
+			const lastPlayedText = d.lastGame === 0 ? 'Never played' : `Game #${d.lastGame}`;
+			const agoText = d.lastGame === 0 ? '-' : `${globalMaxGame - d.lastGame}`;
+			return `<tr><td><strong>${d.name}</strong></td><td>${lastPlayedText}</td><td>${agoText}</td></tr>`;
+		}).join('')
+		: `<tr><td colspan="3">No active decks</td></tr>`;
 
 	const visibleCommanders = Object.values(commanders).filter(c => c.games > 0 || c.isActive);
 	const sortedCommanders = sortStatsArray(visibleCommanders, cmdSort);
@@ -589,7 +594,6 @@ function renderPlayerDeepDive(rows) {
 			<div class="stat-box"><div class="stat-label">Win Rate</div><div class="stat-val">${formatPct(totalWins, totalGames)} (${totalWins}W)</div></div>
 			<div class="stat-box"><div class="stat-label">Top Commander</div><div class="stat-val">${topCmdDisplay}</div></div>
 			<div class="stat-box"><div class="stat-label">Favourite Seat</div><div class="stat-val">${favSeatDisplay}</div></div>
-			<div class="stat-box"><div class="stat-label">Longest Unplayed Active Deck</div>${dustyDeckHtml}</div>
 		</div>
 
 		<div class="theme-cmd">
@@ -673,6 +677,13 @@ function renderPlayerDeepDive(rows) {
 				<table>
 					<thead><tr><th>Year</th><th>Games</th><th>Wins</th><th>Win %</th></tr></thead>
 					<tbody>${Object.entries(years).sort((a, b) => parseInt(b[0]) - parseInt(a[0])).map(([yr, ys]) => `<tr><td>${yr}</td><td>${ys.games}</td><td>${ys.wins}</td><td>${formatPct(ys.wins, ys.games)}</td></tr>`).join('')}</tbody>
+				</table>
+			</div>
+			<div class="theme-dusty">
+				<div class="card-section-title">Longest Unplayed (Active)</div>
+				<table>
+					<thead><tr><th>Commander</th><th>Last Played</th><th>Games Ago</th></tr></thead>
+					<tbody>${dustyRowsHtml}</tbody>
 				</table>
 			</div>
 		</div>
