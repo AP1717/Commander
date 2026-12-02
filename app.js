@@ -3,16 +3,12 @@ const SUPABASE_KEY = 'sb_publishable_EU98MMH1xKJ2CVgFaH8iag_qJPYPDXr';
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 let allPlayers = [];
-let allDecks = []; // Includes both active and retired decks so we can toggle status
+let allDecks = [];
 let allStatsRows = [];
 
-let activeFilters = {
-	year: 'all',
-	podSize: 'all'
-};
+let activeFilters = { year: 'all', podSize: 'all' };
 let selectedPlayerId = null;
 
-// Sort & Expand states
 let overallSort = { key: 'wins', dir: 'desc' };
 let cmdSort = { key: 'wins', dir: 'desc' };
 let showOverallSeats = false;
@@ -29,10 +25,7 @@ async function fetchRoster() {
 	const { data: decks } = await db.from('decks').select('*').order('commander');
 	allPlayers = players || [];
 	allDecks = decks || [];
-
-	const deckPlayerSelect = document.getElementById('deck-player-select');
-	deckPlayerSelect.innerHTML = `<option value="">-- Select Player --</option>` +
-		allPlayers.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
+	renderManagementLists();
 }
 
 function refreshDashboard() {
@@ -40,12 +33,57 @@ function refreshDashboard() {
 	loadTables();
 }
 
-// Toggle "+ Add Player / Commander" panel
 document.getElementById('toggle-manage-btn').addEventListener('click', () => {
 	document.getElementById('manage-panel').classList.toggle('hidden');
 });
 
-// Add New Player
+function renderManagementLists() {
+	const playersList = document.getElementById('manage-players-list');
+	playersList.innerHTML = allPlayers.map(p => `
+		<div class="manage-item">
+			<span>${p.name}</span>
+			<button type="button" class="sm-btn" onclick="renamePlayer('${p.id}', '${p.name.replace(/'/g, "\\'")}')">Rename</button>
+		</div>
+	`).join('');
+
+	const deckSelect = document.getElementById('deck-player-select');
+	const prevSelected = deckSelect.value;
+	deckSelect.innerHTML = `<option value="">-- Select Player to Manage Decks --</option>` +
+		allPlayers.map(p => `<option value="${p.id}" ${p.id === prevSelected ? 'selected' : ''}>${p.name}</option>`).join('');
+
+	renderManageDecksForPlayer(deckSelect.value);
+}
+
+document.getElementById('deck-player-select').addEventListener('change', (e) => {
+	renderManageDecksForPlayer(e.target.value);
+});
+
+function renderManageDecksForPlayer(playerId) {
+	const decksList = document.getElementById('manage-decks-list');
+	if (!playerId) {
+		decksList.innerHTML = `<div style="color: #666; font-size: 13px; padding: 6px 0;">Select a player above to view, rename, or retire their commanders.</div>`;
+		return;
+	}
+
+	const playerDecks = allDecks.filter(d => d.player_id === playerId);
+	if (playerDecks.length === 0) {
+		decksList.innerHTML = `<div style="color: #666; font-size: 13px; padding: 6px 0;">No commanders added yet for this player.</div>`;
+		return;
+	}
+
+	decksList.innerHTML = playerDecks.map(d => `
+		<div class="manage-item">
+			<span class="${d.is_active ? '' : 'retired-text'}">${d.commander}</span>
+			<div style="display: flex; gap: 4px;">
+				<button type="button" class="sm-btn" onclick="renameCommander('${d.id}', '${d.commander.replace(/'/g, "\\'")}')">Rename</button>
+				<button type="button" class="sm-btn" onclick="toggleDeckActive('${d.id}', ${!d.is_active})">
+					${d.is_active ? 'Retire' : 'Reactivate'}
+				</button>
+			</div>
+		</div>
+	`).join('');
+}
+
 document.getElementById('add-player-form').addEventListener('submit', async (e) => {
 	e.preventDefault();
 	const nameInput = document.getElementById('new-player-name');
@@ -58,16 +96,29 @@ document.getElementById('add-player-form').addEventListener('submit', async (e) 
 	nameInput.value = '';
 	await fetchRoster();
 	buildSeatInputs();
-	alert(`Added player: ${name}`);
+	refreshDashboard();
 });
 
-// Add New Commander
+async function renamePlayer(playerId, oldName) {
+	const newName = prompt('Enter new player name:', oldName);
+	if (!newName || newName.trim() === '' || newName.trim() === oldName) return;
+
+	const { error } = await db.from('players').update({ name: newName.trim() }).eq('id', playerId);
+	if (error) return alert('Error renaming player: ' + error.message);
+
+	await fetchRoster();
+	buildSeatInputs();
+	refreshDashboard();
+}
+
 document.getElementById('add-deck-form').addEventListener('submit', async (e) => {
 	e.preventDefault();
 	const playerId = document.getElementById('deck-player-select').value;
+	if (!playerId) return alert('Please select a player first.');
+
 	const commanderInput = document.getElementById('new-commander-name');
 	const commander = commanderInput.value.trim();
-	if (!playerId || !commander) return;
+	if (!commander) return;
 
 	const { error } = await db.from('decks').insert([{ player_id: playerId, commander, is_active: true }]);
 	if (error) return alert('Error adding commander: ' + error.message);
@@ -76,10 +127,20 @@ document.getElementById('add-deck-form').addEventListener('submit', async (e) =>
 	await fetchRoster();
 	buildSeatInputs();
 	applyFiltersAndRender();
-	alert(`Added commander: ${commander}`);
 });
 
-// Toggle Active / Retired status for a commander
+async function renameCommander(deckId, oldName) {
+	const newName = prompt('Enter new commander name:', oldName);
+	if (!newName || newName.trim() === '' || newName.trim() === oldName) return;
+
+	const { error } = await db.from('decks').update({ commander: newName.trim() }).eq('id', deckId);
+	if (error) return alert('Error renaming commander: ' + error.message);
+
+	await fetchRoster();
+	buildSeatInputs();
+	refreshDashboard();
+}
+
 async function toggleDeckActive(deckId, newState) {
 	const { error } = await db.from('decks').update({ is_active: newState }).eq('id', deckId);
 	if (error) return alert('Error updating deck status: ' + error.message);
@@ -115,7 +176,6 @@ function buildSeatInputs() {
 			const playerId = e.target.value;
 			const deckSelect = document.querySelector(`.deck-select[data-seat="${seat}"]`);
 
-			// Only show active decks in the Start Game dropdown
 			const playerDecks = allDecks.filter(d => d.player_id === playerId && d.is_active);
 			deckSelect.innerHTML = `<option value="">-- Choose Commander --</option>` +
 				playerDecks.map(d => `<option value="${d.id}">${d.commander}</option>`).join('');
@@ -124,22 +184,24 @@ function buildSeatInputs() {
 	});
 }
 
-// SUBMIT 1: Start Game
 document.getElementById('start-game-form').addEventListener('submit', async (e) => {
 	e.preventDefault();
 	const year = parseInt(document.getElementById('year').value);
 	const seatsToInsert = [];
+	const selectedPlayerIds = new Set();
 
 	for (let seat = 1; seat <= 4; seat++) {
 		const playerId = document.querySelector(`.player-select[data-seat="${seat}"]`).value;
 		const deckId = document.querySelector(`.deck-select[data-seat="${seat}"]`).value;
+
+		if (playerId && !deckId) return alert(`Please select a commander for Seat ${seat}.`);
 		if (playerId && deckId) {
-			seatsToInsert.push({
-				player_id: playerId,
-				deck_id: deckId,
-				seat_order: seat,
-				is_winner: false
-			});
+			if (selectedPlayerIds.has(playerId)) {
+				const dupName = allPlayers.find(p => p.id === playerId)?.name || 'A player';
+				return alert(`${dupName} is selected in more than one seat. Each seat must be a different player.`);
+			}
+			selectedPlayerIds.add(playerId);
+			seatsToInsert.push({ player_id: playerId, deck_id: deckId, seat_order: seat, is_winner: false });
 		}
 	}
 
@@ -162,14 +224,10 @@ document.getElementById('start-game-form').addEventListener('submit', async (e) 
 	refreshDashboard();
 });
 
-// Load Active Games
 async function loadActiveGames() {
 	const { data: activeGames } = await db
 		.from('games')
-		.select(`
-			id, game_number, year,
-			game_seats ( id, seat_order, players(name), decks(commander) )
-		`)
+		.select(`id, game_number, year, game_seats ( id, seat_order, players(name), decks(commander) )`)
 		.eq('status', 'in_progress')
 		.order('created_at', { ascending: false });
 
@@ -190,26 +248,17 @@ async function loadActiveGames() {
 						<button class="primary" onclick="recordWinner('${game.id}', '${s.id}')">🏆 ${s.players.name} Won</button>
 					</div>
 				`).join('')}
-				<button onclick="cancelGame('${game.id}')" style="margin-top: 10px; color: #c92a2a;">Cancel / Delete Game</button>
+				<button onclick="cancelGame('${game.id}')" class="danger" style="margin-top: 10px;">Cancel / Delete Game</button>
 			</div>
 		`;
 	}).join('');
 }
 
-// SUBMIT 2: Record Winner
 async function recordWinner(gameId, winningSeatId) {
-	const { error: seatErr } = await db
-		.from('game_seats')
-		.update({ is_winner: true })
-		.eq('id', winningSeatId);
-
+	const { error: seatErr } = await db.from('game_seats').update({ is_winner: true }).eq('id', winningSeatId);
 	if (seatErr) return alert('Error updating winner: ' + seatErr.message);
 
-	const { error: gameErr } = await db
-		.from('games')
-		.update({ status: 'completed' })
-		.eq('id', gameId);
-
+	const { error: gameErr } = await db.from('games').update({ status: 'completed' }).eq('id', gameId);
 	if (gameErr) return alert('Error completing game: ' + gameErr.message);
 
 	refreshDashboard();
@@ -220,12 +269,10 @@ async function cancelGame(gameId) {
 	await db.from('games').delete().eq('id', gameId);
 	refreshDashboard();
 }
-
 function formatPct(wins, games) {
 	return games > 0 ? ((wins / games) * 100).toFixed(1) + '%' : '-';
 }
 
-// Sorting helper for 16-column tables
 function sortStatsArray(arr, sortState) {
 	return arr.sort((a, b) => {
 		let valA, valB;
@@ -260,7 +307,6 @@ function sortStatsArray(arr, sortState) {
 	});
 }
 
-// Fetch data from Supabase
 async function loadTables() {
 	const { data: rows } = await db.from('game_stats_view').select('*').range(0, 9999);
 	allStatsRows = rows || [];
@@ -269,7 +315,6 @@ async function loadTables() {
 	applyFiltersAndRender();
 }
 
-// Year Dropdown
 function buildYearDropdown() {
 	const select = document.getElementById('year-select');
 	const years = [...new Set(allStatsRows.map(r => r.year))].sort((a, b) => b - a);
@@ -287,7 +332,6 @@ document.getElementById('year-select').addEventListener('change', (e) => {
 	applyFiltersAndRender();
 });
 
-// Pod Size Filter Buttons
 document.querySelectorAll('[data-pod]').forEach(btn => {
 	btn.addEventListener('click', () => {
 		activeFilters.podSize = btn.dataset.pod === 'all' ? 'all' : parseInt(btn.dataset.pod);
@@ -297,22 +341,18 @@ document.querySelectorAll('[data-pod]').forEach(btn => {
 	});
 });
 
-// Toggle Seat Columns on Overall Table
 document.getElementById('toggle-overall-seats').addEventListener('click', (e) => {
 	showOverallSeats = !showOverallSeats;
 	document.getElementById('overall-table-wrap').classList.toggle('hide-seats', !showOverallSeats);
 	e.target.textContent = showOverallSeats ? '− Hide Seat 1–4 Breakdown' : '+ Show Seat 1–4 Breakdown';
 });
 
-// Wire up sorting on Overall Table headers
 document.querySelectorAll('#overall-table th.sortable').forEach(th => {
 	th.addEventListener('click', () => {
 		const key = th.dataset.sort;
-		if (overallSort.key === key) {
-			overallSort.dir = overallSort.dir === 'desc' ? 'asc' : 'desc';
-		} else {
-			overallSort = { key, dir: key === 'name' ? 'asc' : 'desc' };
-		}
+		overallSort = overallSort.key === key
+			? { key, dir: overallSort.dir === 'desc' ? 'asc' : 'desc' }
+			: { key, dir: key === 'name' ? 'asc' : 'desc' };
 		applyFiltersAndRender();
 	});
 });
@@ -330,7 +370,6 @@ function applyFiltersAndRender() {
 }
 
 function renderOverallTable(rows) {
-	// Update sort indicators in header
 	document.querySelectorAll('#overall-table th.sortable').forEach(th => {
 		const baseText = th.textContent.replace(/ [▲▼]$/, '');
 		th.textContent = th.dataset.sort === overallSort.key
@@ -339,26 +378,14 @@ function renderOverallTable(rows) {
 	});
 
 	const playerStats = {};
-	const seatTotals = {
-		1: { games: 0, wins: 0 },
-		2: { games: 0, wins: 0 },
-		3: { games: 0, wins: 0 },
-		4: { games: 0, wins: 0 }
-	};
+	const seatTotals = { 1: { games: 0, wins: 0 }, 2: { games: 0, wins: 0 }, 3: { games: 0, wins: 0 }, 4: { games: 0, wins: 0 } };
 	let totalWins = 0;
 
 	rows.forEach(r => {
 		if (!playerStats[r.player_name]) {
 			playerStats[r.player_name] = {
-				name: r.player_name,
-				games: 0,
-				wins: 0,
-				seats: {
-					1: { games: 0, wins: 0 },
-					2: { games: 0, wins: 0 },
-					3: { games: 0, wins: 0 },
-					4: { games: 0, wins: 0 }
-				}
+				name: r.player_name, games: 0, wins: 0,
+				seats: { 1: { games: 0, wins: 0 }, 2: { games: 0, wins: 0 }, 3: { games: 0, wins: 0 }, 4: { games: 0, wins: 0 } }
 			};
 		}
 
@@ -407,8 +434,7 @@ function renderOverallTable(rows) {
 		</tr>
 	`).join('');
 
-	const tfoot = document.querySelector('#overall-table tfoot');
-	tfoot.innerHTML = `
+	document.querySelector('#overall-table tfoot').innerHTML = `
 		<tr>
 			<td>Total / Seat Avg</td>
 			<td class="overall-col">${totalGames}</td>
@@ -429,8 +455,6 @@ function renderOverallTable(rows) {
 		</tr>
 	`;
 }
-
-// Player Dropdown & Deep Dive
 function renderPlayerDeepDive(rows) {
 	const select = document.getElementById('player-deep-select');
 	const detailContainer = document.getElementById('player-deep-dive-container');
@@ -443,16 +467,11 @@ function renderPlayerDeepDive(rows) {
 
 	const playerMap = {};
 	rows.forEach(r => {
-		if (!playerMap[r.player_id]) {
-			playerMap[r.player_id] = { id: r.player_id, name: r.player_name };
-		}
+		if (!playerMap[r.player_id]) playerMap[r.player_id] = { id: r.player_id, name: r.player_name };
 	});
 
 	const availablePlayers = Object.values(playerMap).sort((a, b) => a.name.localeCompare(b.name));
-
-	if (!selectedPlayerId || !playerMap[selectedPlayerId]) {
-		selectedPlayerId = availablePlayers[0].id;
-	}
+	if (!selectedPlayerId || !playerMap[selectedPlayerId]) selectedPlayerId = availablePlayers[0].id;
 
 	select.innerHTML = availablePlayers.map(p => `
 		<option value="${p.id}" ${p.id === selectedPlayerId ? 'selected' : ''}>${p.name}</option>
@@ -470,30 +489,14 @@ function renderPlayerDeepDive(rows) {
 	let totalWins = 0;
 	const commanders = {};
 	const pods = { 3: { games: 0, wins: 0 }, 4: { games: 0, wins: 0 } };
-	const seats = {
-		1: { games: 0, wins: 0 },
-		2: { games: 0, wins: 0 },
-		3: { games: 0, wins: 0 },
-		4: { games: 0, wins: 0 }
-	};
+	const seats = { 1: { games: 0, wins: 0 }, 2: { games: 0, wins: 0 }, 3: { games: 0, wins: 0 }, 4: { games: 0, wins: 0 } };
 	const years = {};
 
-	// Seed commanders from allDecks so even 0-game active decks show up for "Longest Unplayed"
 	allDecks.filter(d => d.player_id === selectedPlayerId).forEach(d => {
 		commanders[d.id] = {
-			deckId: d.id,
-			name: d.commander,
-			isActive: d.is_active,
-			games: 0,
-			wins: 0,
-			earliestGame: Infinity,
-			latestGame: 0,
-			seats: {
-				1: { games: 0, wins: 0 },
-				2: { games: 0, wins: 0 },
-				3: { games: 0, wins: 0 },
-				4: { games: 0, wins: 0 }
-			}
+			deckId: d.id, name: d.commander, isActive: d.is_active,
+			games: 0, wins: 0, earliestGame: Infinity,
+			seats: { 1: { games: 0, wins: 0 }, 2: { games: 0, wins: 0 }, 3: { games: 0, wins: 0 }, 4: { games: 0, wins: 0 } }
 		};
 	});
 
@@ -501,33 +504,16 @@ function renderPlayerDeepDive(rows) {
 		totalGames++;
 		if (r.is_winner) totalWins++;
 
-		if (!commanders[r.deck_id]) {
-			commanders[r.deck_id] = {
-				deckId: r.deck_id,
-				name: r.commander,
-				isActive: true,
-				games: 0,
-				wins: 0,
-				earliestGame: Infinity,
-				latestGame: 0,
-				seats: {
-					1: { games: 0, wins: 0 },
-					2: { games: 0, wins: 0 },
-					3: { games: 0, wins: 0 },
-					4: { games: 0, wins: 0 }
-				}
-			};
-		}
-
 		const cmd = commanders[r.deck_id];
-		cmd.games++;
-		cmd.seats[r.seat_order].games++;
-		if (r.is_winner) {
-			cmd.wins++;
-			cmd.seats[r.seat_order].wins++;
+		if (cmd) {
+			cmd.games++;
+			cmd.seats[r.seat_order].games++;
+			if (r.is_winner) {
+				cmd.wins++;
+				cmd.seats[r.seat_order].wins++;
+			}
+			if (r.game_number < cmd.earliestGame) cmd.earliestGame = r.game_number;
 		}
-		if (r.game_number < cmd.earliestGame) cmd.earliestGame = r.game_number;
-		if (r.game_number > cmd.latestGame) cmd.latestGame = r.game_number;
 
 		if (pods[r.pod_size]) {
 			pods[r.pod_size].games++;
@@ -542,75 +528,42 @@ function renderPlayerDeepDive(rows) {
 		if (r.is_winner) years[r.year].wins++;
 	});
 
-	// 1. Top Commander (>= 8% of player's games, highest win rate, tie -> earliest game_number)
 	const minGamesRequired = totalGames * 0.08;
-	const eligibleCommanders = Object.values(commanders)
+	const topCmd = Object.values(commanders)
 		.filter(c => c.games > 0 && c.games >= minGamesRequired)
-		.sort((a, b) => {
-			const rateA = a.wins / a.games;
-			const rateB = b.wins / b.games;
-			if (rateB !== rateA) return rateB - rateA;
-			return a.earliestGame - b.earliestGame;
-		});
+		.sort((a, b) => (b.wins / b.games) - (a.wins / a.games) || a.earliestGame - b.earliestGame)[0];
 
-	const topCmd = eligibleCommanders[0];
-	const topCmdDisplay = topCmd
-		? `${topCmd.name} (${formatPct(topCmd.wins, topCmd.games)})`
-		: 'N/A (< 8% threshold)';
+	const topCmdDisplay = topCmd ? `${topCmd.name} (${formatPct(topCmd.wins, topCmd.games)})` : 'N/A (< 8% threshold)';
 
-	// 2. Favourite Seat
-	const playedSeats = Object.entries(seats)
+	const favSeat = Object.entries(seats)
 		.filter(([, s]) => s.games > 0)
-		.sort((a, b) => {
-			const rateA = a[1].wins / a[1].games;
-			const rateB = b[1].wins / b[1].games;
-			if (rateB !== rateA) return rateB - rateA;
-			return parseInt(a[0]) - parseInt(b[0]);
-		});
+		.sort((a, b) => (b[1].wins / b[1].games) - (a[1].wins / a[1].games) || parseInt(a[0]) - parseInt(b[0]))[0];
 
-	const favSeat = playedSeats[0];
-	const favSeatDisplay = favSeat
-		? `Seat ${favSeat[0]} (${formatPct(favSeat[1].wins, favSeat[1].games)})`
-		: '-';
+	const favSeatDisplay = favSeat ? `Seat ${favSeat[0]} (${formatPct(favSeat[1].wins, favSeat[1].games)})` : '-';
 
-	// 3. Longest Unplayed Active Deck (checks ALL-TIME latest game for active decks)
-	const allTimePlayerRows = allStatsRows.filter(r => r.player_id === selectedPlayerId);
 	const allTimeLatestByDeck = {};
-	allTimePlayerRows.forEach(r => {
+	allStatsRows.filter(r => r.player_id === selectedPlayerId).forEach(r => {
 		if (!allTimeLatestByDeck[r.deck_id] || r.game_number > allTimeLatestByDeck[r.deck_id]) {
 			allTimeLatestByDeck[r.deck_id] = r.game_number;
 		}
 	});
 	const globalMaxGame = allStatsRows.reduce((max, r) => Math.max(max, r.game_number), 0);
 
-	const activePlayerDecks = allDecks
+	const dusty = allDecks
 		.filter(d => d.player_id === selectedPlayerId && d.is_active)
-		.map(d => ({
-			name: d.commander,
-			lastGame: allTimeLatestByDeck[d.id] || 0
-		}))
-		.sort((a, b) => a.lastGame - b.lastGame);
+		.map(d => ({ name: d.commander, lastGame: allTimeLatestByDeck[d.id] || 0 }))
+		.sort((a, b) => a.lastGame - b.lastGame)[0];
 
-	let dustyDeckHtml = '<div class="stat-val">-</div>';
-	if (activePlayerDecks.length > 0) {
-		const dusty = activePlayerDecks[0];
-		const subText = dusty.lastGame === 0
-			? 'Never played yet!'
-			: `Last played: Game #${dusty.lastGame} (${globalMaxGame - dusty.lastGame} games ago)`;
-		dustyDeckHtml = `
-			<div class="stat-val">${dusty.name}</div>
-			<div class="stat-sub">${subText}</div>
-		`;
-	}
+	const dustyDeckHtml = dusty
+		? `<div class="stat-val">${dusty.name}</div><div class="stat-sub">${dusty.lastGame === 0 ? 'Never played yet!' : `Last played: Game #${dusty.lastGame} (${globalMaxGame - dusty.lastGame} games ago)`}</div>`
+		: `<div class="stat-val">-</div>`;
 
-	// Filter out 0-game retired decks unless they have games in the current filter
 	const visibleCommanders = Object.values(commanders).filter(c => c.games > 0 || c.isActive);
 	const sortedCommanders = sortStatsArray(visibleCommanders, cmdSort);
-
 	const sortIcon = (key) => cmdSort.key === key ? (cmdSort.dir === 'asc' ? ' ▲' : ' ▼') : '';
 
 	const cmdDeepRowsHtml = sortedCommanders.map(c => `
-		<tr class="${c.isActive ? '' : 'retired-row'}">
+		<tr style="${c.isActive ? '' : 'opacity: 0.6;'}">
 			<td><strong>${c.name}</strong> ${c.isActive ? '' : '<small>(Retired)</small>'}</td>
 			<td class="overall-col">${c.games}</td>
 			<td class="overall-col">${c.wins}</td>
@@ -627,65 +580,16 @@ function renderPlayerDeepDive(rows) {
 			<td class="seat-col">${c.seats[4].games}</td>
 			<td class="seat-col">${c.seats[4].wins}</td>
 			<td class="seat-col">${formatPct(c.seats[4].wins, c.seats[4].games)}</td>
-			<td>
-				<button type="button" class="sm-btn" onclick="toggleDeckActive('${c.deckId}', ${!c.isActive})">
-					${c.isActive ? 'Retire' : 'Reactivate'}
-				</button>
-			</td>
 		</tr>
 	`).join('');
-
-	const podRowsHtml = [3, 4].map(size => `
-		<tr>
-			<td>${size}-Pod</td>
-			<td>${pods[size].games}</td>
-			<td>${pods[size].wins}</td>
-			<td>${formatPct(pods[size].wins, pods[size].games)}</td>
-		</tr>
-	`).join('');
-
-	const seatRowsHtml = [1, 2, 3, 4].map(seat => `
-		<tr>
-			<td>Seat ${seat}</td>
-			<td>${seats[seat].games}</td>
-			<td>${seats[seat].wins}</td>
-			<td>${formatPct(seats[seat].wins, seats[seat].games)}</td>
-		</tr>
-	`).join('');
-
-	const yearRowsHtml = Object.entries(years)
-		.sort((a, b) => parseInt(b[0]) - parseInt(a[0]))
-		.map(([yr, yStats]) => `
-			<tr>
-				<td>${yr}</td>
-				<td>${yStats.games}</td>
-				<td>${yStats.wins}</td>
-				<td>${formatPct(yStats.wins, yStats.games)}</td>
-			</tr>
-		`).join('');
 
 	detailContainer.innerHTML = `
 		<div class="quick-stats">
-			<div class="stat-box">
-				<div class="stat-label">Games Played</div>
-				<div class="stat-val">${totalGames}</div>
-			</div>
-			<div class="stat-box">
-				<div class="stat-label">Win Rate</div>
-				<div class="stat-val">${formatPct(totalWins, totalGames)} (${totalWins}W)</div>
-			</div>
-			<div class="stat-box">
-				<div class="stat-label">Top Commander</div>
-				<div class="stat-val">${topCmdDisplay}</div>
-			</div>
-			<div class="stat-box">
-				<div class="stat-label">Favourite Seat</div>
-				<div class="stat-val">${favSeatDisplay}</div>
-			</div>
-			<div class="stat-box">
-				<div class="stat-label">Longest Unplayed Active Deck</div>
-				${dustyDeckHtml}
-			</div>
+			<div class="stat-box"><div class="stat-label">Games Played</div><div class="stat-val">${totalGames}</div></div>
+			<div class="stat-box"><div class="stat-label">Win Rate</div><div class="stat-val">${formatPct(totalWins, totalGames)} (${totalWins}W)</div></div>
+			<div class="stat-box"><div class="stat-label">Top Commander</div><div class="stat-val">${topCmdDisplay}</div></div>
+			<div class="stat-box"><div class="stat-label">Favourite Seat</div><div class="stat-val">${favSeatDisplay}</div></div>
+			<div class="stat-box"><div class="stat-label">Longest Unplayed Active Deck</div>${dustyDeckHtml}</div>
 		</div>
 
 		<div class="theme-cmd">
@@ -695,7 +599,7 @@ function renderPlayerDeepDive(rows) {
 					${showCmdSeats ? '− Hide Seat 1–4 Breakdown' : '+ Show Seat 1–4 Breakdown'}
 				</button>
 			</div>
-			<div class="table-wrap ${showCmdSeats ? '' : 'hide-seats'}" id="cmd-table-wrap">
+			<div class="table-wrap ${showCmdSeats ? '' : 'hide-seats'}">
 				<table id="cmd-deep-table">
 					<thead>
 						<tr>
@@ -705,7 +609,6 @@ function renderPlayerDeepDive(rows) {
 							<th colspan="3" class="seat-col">Seat 2</th>
 							<th colspan="3" class="seat-col">Seat 3</th>
 							<th colspan="3" class="seat-col">Seat 4</th>
-							<th rowspan="2">Status</th>
 						</tr>
 						<tr>
 							<th class="sortable overall-col" data-cmd-sort="games">Games${sortIcon('games')}</th>
@@ -744,7 +647,6 @@ function renderPlayerDeepDive(rows) {
 							<td class="seat-col">${seats[4].games}</td>
 							<td class="seat-col">${seats[4].wins}</td>
 							<td class="seat-col">${formatPct(seats[4].wins, seats[4].games)}</td>
-							<td>-</td>
 						</tr>
 					</tfoot>
 				</table>
@@ -756,27 +658,26 @@ function renderPlayerDeepDive(rows) {
 				<div class="card-section-title">By Pod Size</div>
 				<table>
 					<thead><tr><th>Pod</th><th>Games</th><th>Wins</th><th>Win %</th></tr></thead>
-					<tbody>${podRowsHtml}</tbody>
+					<tbody>${[3, 4].map(sz => `<tr><td>${sz}-Pod</td><td>${pods[sz].games}</td><td>${pods[sz].wins}</td><td>${formatPct(pods[sz].wins, pods[sz].games)}</td></tr>`).join('')}</tbody>
 				</table>
 			</div>
 			<div class="theme-seat">
 				<div class="card-section-title">By Seat</div>
 				<table>
 					<thead><tr><th>Seat</th><th>Games</th><th>Wins</th><th>Win %</th></tr></thead>
-					<tbody>${seatRowsHtml}</tbody>
+					<tbody>${[1, 2, 3, 4].map(st => `<tr><td>Seat ${st}</td><td>${seats[st].games}</td><td>${seats[st].wins}</td><td>${formatPct(seats[st].wins, seats[st].games)}</td></tr>`).join('')}</tbody>
 				</table>
 			</div>
 			<div class="theme-year">
 				<div class="card-section-title">By Year</div>
 				<table>
 					<thead><tr><th>Year</th><th>Games</th><th>Wins</th><th>Win %</th></tr></thead>
-					<tbody>${yearRowsHtml}</tbody>
+					<tbody>${Object.entries(years).sort((a, b) => parseInt(b[0]) - parseInt(a[0])).map(([yr, ys]) => `<tr><td>${yr}</td><td>${ys.games}</td><td>${ys.wins}</td><td>${formatPct(ys.wins, ys.games)}</td></tr>`).join('')}</tbody>
 				</table>
 			</div>
 		</div>
 	`;
 
-	// Wire up expand button & column sorting inside the dynamically rendered Commander table
 	document.getElementById('toggle-cmd-seats').addEventListener('click', () => {
 		showCmdSeats = !showCmdSeats;
 		renderPlayerDeepDive(rows);
@@ -785,11 +686,7 @@ function renderPlayerDeepDive(rows) {
 	document.querySelectorAll('#cmd-deep-table th.sortable').forEach(th => {
 		th.addEventListener('click', () => {
 			const key = th.dataset.cmdSort;
-			if (cmdSort.key === key) {
-				cmdSort.dir = cmdSort.dir === 'desc' ? 'asc' : 'desc';
-			} else {
-				cmdSort = { key, dir: key === 'name' ? 'asc' : 'desc' };
-			}
+			cmdSort = cmdSort.key === key ? { key, dir: cmdSort.dir === 'desc' ? 'asc' : 'desc' } : { key, dir: key === 'name' ? 'asc' : 'desc' };
 			renderPlayerDeepDive(rows);
 		});
 	});
@@ -797,43 +694,149 @@ function renderPlayerDeepDive(rows) {
 
 function renderGamesTable(rows) {
 	const gamesMap = {};
+	const globalMaxGameNum = allStatsRows.reduce((max, r) => Math.max(max, r.game_number), 0);
 
 	rows.forEach(r => {
 		if (!gamesMap[r.game_id]) {
-			gamesMap[r.game_id] = {
-				game_number: r.game_number,
-				year: r.year,
-				seats: {},
-				winner: '-'
-			};
+			gamesMap[r.game_id] = { game_id: r.game_id, game_number: r.game_number, year: r.year, seats: {}, winner: '-' };
 		}
 		gamesMap[r.game_id].seats[r.seat_order] = `${r.player_name} (${r.commander})`;
-		if (r.is_winner) {
-			gamesMap[r.game_id].winner = `${r.player_name} (${r.commander})`;
-		}
+		if (r.is_winner) gamesMap[r.game_id].winner = `${r.player_name} (${r.commander})`;
 	});
 
 	const tbody = document.querySelector('#games-table tbody');
 	const gamesList = Object.values(gamesMap);
 
 	if (gamesList.length === 0) {
-		tbody.innerHTML = `<tr><td colspan="7">No completed games match this filter combination.</td></tr>`;
+		tbody.innerHTML = `<tr><td colspan="8">No completed games match this filter combination.</td></tr>`;
 		return;
 	}
 
 	tbody.innerHTML = gamesList
 		.sort((a, b) => b.game_number - a.game_number)
-		.map(g => `
-			<tr>
-				<td>#${g.game_number}</td>
-				<td>${g.year}</td>
-				<td>${g.seats[1] || '-'}</td>
-				<td>${g.seats[2] || '-'}</td>
-				<td>${g.seats[3] || '-'}</td>
-				<td>${g.seats[4] || '-'}</td>
-				<td class="winner-cell">${g.winner}</td>
-			</tr>
-		`).join('');
+		.map(g => {
+			const isLatest = g.game_number === globalMaxGameNum;
+			return `
+				<tr>
+					<td>#${g.game_number}</td>
+					<td>${g.year}</td>
+					<td>${g.seats[1] || '-'}</td>
+					<td>${g.seats[2] || '-'}</td>
+					<td>${g.seats[3] || '-'}</td>
+					<td>${g.seats[4] || '-'}</td>
+					<td class="winner-cell">${g.winner}</td>
+					<td>
+						<button type="button" class="sm-btn" onclick="openEditGameModal('${g.game_id}')">Edit</button>
+						${isLatest ? `<button type="button" class="sm-btn danger" onclick="deleteLatestGame('${g.game_id}', ${g.game_number})">Delete</button>` : ''}
+					</td>
+				</tr>
+			`;
+		}).join('');
 }
+
+async function deleteLatestGame(gameId, gameNum) {
+	if (!confirm(`Delete Game #${gameNum}? This cannot be undone.`)) return;
+	const { error } = await db.from('games').delete().eq('id', gameId);
+	if (error) return alert('Error deleting game: ' + error.message);
+	refreshDashboard();
+}
+
+function openEditGameModal(gameId) {
+	const gameRows = allStatsRows.filter(r => r.game_id === gameId);
+	if (gameRows.length === 0) return;
+
+	document.getElementById('edit-modal-title').textContent = `Edit Game #${gameRows[0].game_number}`;
+	document.getElementById('edit-game-id').value = gameId;
+	document.getElementById('edit-game-year').value = gameRows[0].year;
+
+	const container = document.getElementById('edit-seats-container');
+	container.innerHTML = '';
+
+	for (let seat = 1; seat <= 4; seat++) {
+		const existing = gameRows.find(r => r.seat_order === seat);
+		const selPlayerId = existing ? existing.player_id : '';
+		const selDeckId = existing ? existing.deck_id : '';
+		const isWin = existing ? existing.is_winner : false;
+		const playerDecks = allDecks.filter(d => d.player_id === selPlayerId);
+
+		const row = document.createElement('div');
+		row.className = 'seat-row';
+		row.innerHTML = `
+			<strong>Seat ${seat}:</strong>
+			<select class="edit-player-select" data-seat="${seat}">
+				<option value="">-- Empty Seat --</option>
+				${allPlayers.map(p => `<option value="${p.id}" ${p.id === selPlayerId ? 'selected' : ''}>${p.name}</option>`).join('')}
+			</select>
+			<select class="edit-deck-select" data-seat="${seat}" ${selPlayerId ? '' : 'disabled'}>
+				<option value="">-- Choose Commander --</option>
+				${playerDecks.map(d => `<option value="${d.id}" ${d.id === selDeckId ? 'selected' : ''}>${d.commander}</option>`).join('')}
+			</select>
+			<label><input type="radio" name="edit-winner" value="${seat}" ${isWin ? 'checked' : ''}> Winner</label>
+		`;
+		container.appendChild(row);
+	}
+
+	container.querySelectorAll('.edit-player-select').forEach(sel => {
+		sel.addEventListener('change', (e) => {
+			const seat = e.target.dataset.seat;
+			const pid = e.target.value;
+			const dSel = container.querySelector(`.edit-deck-select[data-seat="${seat}"]`);
+			const pDecks = allDecks.filter(d => d.player_id === pid);
+			dSel.innerHTML = `<option value="">-- Choose Commander --</option>` +
+				pDecks.map(d => `<option value="${d.id}">${d.commander}</option>`).join('');
+			dSel.disabled = !pid;
+		});
+	});
+
+	document.getElementById('edit-game-modal').classList.remove('hidden');
+}
+
+document.getElementById('close-edit-modal').addEventListener('click', () => {
+	document.getElementById('edit-game-modal').classList.add('hidden');
+});
+
+document.getElementById('edit-game-form').addEventListener('submit', async (e) => {
+	e.preventDefault();
+	const gameId = document.getElementById('edit-game-id').value;
+	const year = parseInt(document.getElementById('edit-game-year').value);
+	const winnerRadio = document.querySelector('input[name="edit-winner"]:checked');
+	if (!winnerRadio) return alert('Please select a winning seat.');
+	const winningSeat = parseInt(winnerRadio.value);
+
+	const newSeats = [];
+	const seenPlayers = new Set();
+
+	for (let seat = 1; seat <= 4; seat++) {
+		const pid = document.querySelector(`.edit-player-select[data-seat="${seat}"]`).value;
+		const did = document.querySelector(`.edit-deck-select[data-seat="${seat}"]`).value;
+		if (pid && !did) return alert(`Please choose a commander for Seat ${seat}.`);
+		if (pid && did) {
+			if (seenPlayers.has(pid)) return alert('Each seat must be a different player.');
+			seenPlayers.add(pid);
+			newSeats.push({
+				game_id: gameId,
+				player_id: pid,
+				deck_id: did,
+				seat_order: seat,
+				is_winner: seat === winningSeat
+			});
+		}
+	}
+
+	if (newSeats.length < 3) return alert('A game must have at least 3 players.');
+	if (!newSeats.some(s => s.is_winner)) return alert('The selected winner must be in an occupied seat.');
+
+	const { error: gErr } = await db.from('games').update({ year }).eq('id', gameId);
+	if (gErr) return alert('Error updating game: ' + gErr.message);
+
+	const { error: delErr } = await db.from('game_seats').delete().eq('game_id', gameId);
+	if (delErr) return alert('Error updating seats: ' + delErr.message);
+
+	const { error: insErr } = await db.from('game_seats').insert(newSeats);
+	if (insErr) return alert('Error saving updated seats: ' + insErr.message);
+
+	document.getElementById('edit-game-modal').classList.add('hidden');
+	refreshDashboard();
+});
 
 init();
