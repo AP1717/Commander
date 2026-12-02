@@ -6,19 +6,65 @@ let allPlayers = [];
 let allDecks = [];
 
 async function init() {
+	await fetchRoster();
+	buildSeatInputs();
+	refreshDashboard();
+}
+
+async function fetchRoster() {
 	const { data: players } = await db.from('players').select('*').order('name');
 	const { data: decks } = await db.from('decks').select('*').eq('is_active', true).order('commander');
 	allPlayers = players || [];
 	allDecks = decks || [];
 
-	buildSeatInputs();
-	refreshDashboard();
+	// Populate the "Add New Commander" player dropdown
+	const deckPlayerSelect = document.getElementById('deck-player-select');
+	deckPlayerSelect.innerHTML = `<option value="">-- Select Player --</option>` +
+		allPlayers.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
 }
 
 function refreshDashboard() {
 	loadActiveGames();
-	loadStats();
+	loadTables();
 }
+
+// Toggle "+ Add Player / Commander" panel
+document.getElementById('toggle-manage-btn').addEventListener('click', () => {
+	document.getElementById('manage-panel').classList.toggle('hidden');
+});
+
+// Add New Player
+document.getElementById('add-player-form').addEventListener('submit', async (e) => {
+	e.preventDefault();
+	const nameInput = document.getElementById('new-player-name');
+	const name = nameInput.value.trim();
+	if (!name) return;
+
+	const { error } = await db.from('players').insert([{ name }]);
+	if (error) return alert('Error adding player: ' + error.message);
+
+	nameInput.value = '';
+	await fetchRoster();
+	buildSeatInputs();
+	alert(`Added player: ${name}`);
+});
+
+// Add New Commander
+document.getElementById('add-deck-form').addEventListener('submit', async (e) => {
+	e.preventDefault();
+	const playerId = document.getElementById('deck-player-select').value;
+	const commanderInput = document.getElementById('new-commander-name');
+	const commander = commanderInput.value.trim();
+	if (!playerId || !commander) return;
+
+	const { error } = await db.from('decks').insert([{ player_id: playerId, commander }]);
+	if (error) return alert('Error adding commander: ' + error.message);
+
+	commanderInput.value = '';
+	await fetchRoster();
+	buildSeatInputs();
+	alert(`Added commander: ${commander}`);
+});
 
 function buildSeatInputs() {
 	const container = document.getElementById('seats-container');
@@ -45,7 +91,7 @@ function buildSeatInputs() {
 			const seat = e.target.dataset.seat;
 			const playerId = e.target.value;
 			const deckSelect = document.querySelector(`.deck-select[data-seat="${seat}"]`);
-			
+
 			const playerDecks = allDecks.filter(d => d.player_id === playerId);
 			deckSelect.innerHTML = `<option value="">-- Choose Commander --</option>` +
 				playerDecks.map(d => `<option value="${d.id}">${d.commander}</option>`).join('');
@@ -54,7 +100,7 @@ function buildSeatInputs() {
 	});
 }
 
-// SUBMIT 1: Start Game & Lock in Turn Order
+// SUBMIT 1: Start Game
 document.getElementById('start-game-form').addEventListener('submit', async (e) => {
 	e.preventDefault();
 	const year = parseInt(document.getElementById('year').value);
@@ -75,7 +121,6 @@ document.getElementById('start-game-form').addEventListener('submit', async (e) 
 
 	if (seatsToInsert.length < 3) return alert('Select at least 3 players and commanders.');
 
-	// Insert game with status = 'in_progress'
 	const { data: game, error: gameErr } = await db
 		.from('games')
 		.insert([{ year, status: 'in_progress' }])
@@ -93,7 +138,7 @@ document.getElementById('start-game-form').addEventListener('submit', async (e) 
 	refreshDashboard();
 });
 
-// Load any 'in_progress' games so anyone can finish them
+// Load Active Games
 async function loadActiveGames() {
 	const { data: activeGames } = await db
 		.from('games')
@@ -114,11 +159,11 @@ async function loadActiveGames() {
 		const sortedSeats = game.game_seats.sort((a, b) => a.seat_order - b.seat_order);
 		return `
 			<div class="card active-game">
-				<h3>Game #${game.game_number} In Progress (${game.year})</h3>
+				<h3 style="margin-top: 0;">Game #${game.game_number} In Progress (${game.year})</h3>
 				${sortedSeats.map(s => `
 					<div class="seat-row">
 						<span><strong>Seat ${s.seat_order}:</strong> ${s.players.name} (${s.decks.commander})</span>
-						<button onclick="recordWinner('${game.id}', '${s.id}')">🏆 ${s.players.name} Won</button>
+						<button class="primary" onclick="recordWinner('${game.id}', '${s.id}')">🏆 ${s.players.name} Won</button>
 					</div>
 				`).join('')}
 				<button onclick="cancelGame('${game.id}')" style="margin-top: 10px; color: #c92a2a;">Cancel / Delete Game</button>
@@ -127,9 +172,8 @@ async function loadActiveGames() {
 	}).join('');
 }
 
-// SUBMIT 2: Record Winner & Complete the Game
+// SUBMIT 2: Record Winner
 async function recordWinner(gameId, winningSeatId) {
-	// 1. Mark the winning seat
 	const { error: seatErr } = await db
 		.from('game_seats')
 		.update({ is_winner: true })
@@ -137,7 +181,6 @@ async function recordWinner(gameId, winningSeatId) {
 
 	if (seatErr) return alert('Error updating winner: ' + seatErr.message);
 
-	// 2. Mark the game as 'completed' so it appears in stats
 	const { error: gameErr } = await db
 		.from('games')
 		.update({ status: 'completed' })
@@ -148,32 +191,146 @@ async function recordWinner(gameId, winningSeatId) {
 	refreshDashboard();
 }
 
-// Optional: Delete an abandoned game
 async function cancelGame(gameId) {
 	if (!confirm('Delete this unfinished game?')) return;
 	await db.from('games').delete().eq('id', gameId);
 	refreshDashboard();
 }
 
-// Load Overall Stats from Completed Games
-async function loadStats() {
+function formatPct(wins, games) {
+	return games > 0 ? ((wins / games) * 100).toFixed(1) + '%' : '-';
+}
+
+// Build Both Overall Stats Table & Games Log Table
+async function loadTables() {
 	const { data: rows } = await db.from('game_stats_view').select('*');
 	if (!rows) return;
 
-	const summary = {};
+	renderOverallTable(rows);
+	renderGamesTable(rows);
+}
+
+function renderOverallTable(rows) {
+	const playerStats = {};
+	const seatTotals = {
+		1: { games: 0, wins: 0 },
+		2: { games: 0, wins: 0 },
+		3: { games: 0, wins: 0 },
+		4: { games: 0, wins: 0 }
+	};
+	let totalGames = 0;
+	let totalWins = 0;
+
 	rows.forEach(r => {
-		if (!summary[r.player_name]) summary[r.player_name] = { games: 0, wins: 0 };
-		summary[r.player_name].games++;
-		if (r.is_winner) summary[r.player_name].wins++;
+		if (!playerStats[r.player_name]) {
+			playerStats[r.player_name] = {
+				games: 0,
+				wins: 0,
+				seats: {
+					1: { games: 0, wins: 0 },
+					2: { games: 0, wins: 0 },
+					3: { games: 0, wins: 0 },
+					4: { games: 0, wins: 0 }
+				}
+			};
+		}
+
+		const p = playerStats[r.player_name];
+		p.games++;
+		seatTotals[r.seat_order].games++;
+		p.seats[r.seat_order].games++;
+
+		if (r.is_winner) {
+			p.wins++;
+			totalWins++;
+			seatTotals[r.seat_order].wins++;
+			p.seats[r.seat_order].wins++;
+		}
 	});
 
-	const tbody = document.querySelector('#stats-table tbody');
-	tbody.innerHTML = Object.entries(summary)
-		.sort((a, b) => b[1].wins - a[1].wins)
-		.map(([name, s]) => {
-			const pct = ((s.wins / s.games) * 100).toFixed(1);
-			return `<tr><td>${name}</td><td>${s.games}</td><td>${s.wins}</td><td>${pct}%</td></tr>`;
-		}).join('');
+	// Count unique completed games for the footer total
+	totalGames = new Set(rows.map(r => r.game_id)).size;
+
+	const tbody = document.querySelector('#overall-table tbody');
+	tbody.innerHTML = Object.entries(playerStats)
+		.sort((a, b) => b[1].wins - a[1].wins || b[1].games - a[1].games)
+		.map(([name, p]) => `
+			<tr>
+				<td><strong>${name}</strong></td>
+				<td>${p.games}</td>
+				<td>${p.wins}</td>
+				<td>${formatPct(p.wins, p.games)}</td>
+				<td>${p.seats[1].games}</td>
+				<td>${p.seats[1].wins}</td>
+				<td>${formatPct(p.seats[1].wins, p.seats[1].games)}</td>
+				<td>${p.seats[2].games}</td>
+				<td>${p.seats[2].wins}</td>
+				<td>${formatPct(p.seats[2].wins, p.seats[2].games)}</td>
+				<td>${p.seats[3].games}</td>
+				<td>${p.seats[3].wins}</td>
+				<td>${formatPct(p.seats[3].wins, p.seats[3].games)}</td>
+				<td>${p.seats[4].games}</td>
+				<td>${p.seats[4].wins}</td>
+				<td>${formatPct(p.seats[4].wins, p.seats[4].games)}</td>
+			</tr>
+		`).join('');
+
+	// Footer Row: Total Seat 1-4 Games, Wins, and Win Rates
+	const tfoot = document.querySelector('#overall-table tfoot');
+	tfoot.innerHTML = `
+		<tr>
+			<td>Total / Seat Avg</td>
+			<td>${totalGames}</td>
+			<td>${totalWins}</td>
+			<td>-</td>
+			<td>${seatTotals[1].games}</td>
+			<td>${seatTotals[1].wins}</td>
+			<td>${formatPct(seatTotals[1].wins, seatTotals[1].games)}</td>
+			<td>${seatTotals[2].games}</td>
+			<td>${seatTotals[2].wins}</td>
+			<td>${formatPct(seatTotals[2].wins, seatTotals[2].games)}</td>
+			<td>${seatTotals[3].games}</td>
+			<td>${seatTotals[3].wins}</td>
+			<td>${formatPct(seatTotals[3].wins, seatTotals[3].games)}</td>
+			<td>${seatTotals[4].games}</td>
+			<td>${seatTotals[4].wins}</td>
+			<td>${formatPct(seatTotals[4].wins, seatTotals[4].games)}</td>
+		</tr>
+	`;
+}
+
+function renderGamesTable(rows) {
+	const gamesMap = {};
+
+	rows.forEach(r => {
+		if (!gamesMap[r.game_id]) {
+			gamesMap[r.game_id] = {
+				game_number: r.game_number,
+				year: r.year,
+				seats: {},
+				winner: '-'
+			};
+		}
+		gamesMap[r.game_id].seats[r.seat_order] = `${r.player_name} (${r.commander})`;
+		if (r.is_winner) {
+			gamesMap[r.game_id].winner = `${r.player_name} (${r.commander})`;
+		}
+	});
+
+	const tbody = document.querySelector('#games-table tbody');
+	tbody.innerHTML = Object.values(gamesMap)
+		.sort((a, b) => b.game_number - a.game_number)
+		.map(g => `
+			<tr>
+				<td>#${g.game_number}</td>
+				<td>${g.year}</td>
+				<td>${g.seats[1] || '-'}</td>
+				<td>${g.seats[2] || '-'}</td>
+				<td>${g.seats[3] || '-'}</td>
+				<td>${g.seats[4] || '-'}</td>
+				<td>${g.winner}</td>
+			</tr>
+		`).join('');
 }
 
 init();

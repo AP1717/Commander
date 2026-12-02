@@ -6,37 +6,119 @@
 	<title>Commander Pod Tracker</title>
 	<script src="https://unpkg.com/@supabase/supabase-js@2"></script>
 	<style>
-		body { font-family: system-ui, sans-serif; max-width: 800px; margin: 20px auto; padding: 0 15px; }
+		body { font-family: system-ui, sans-serif; max-width: 1200px; margin: 20px auto; padding: 0 15px; color: #1a1a1a; }
 		select, input, button { font-size: 16px; padding: 8px; margin: 4px 0; cursor: pointer; }
+		button { background: #f1f3f5; border: 1px solid #ced4da; border-radius: 6px; }
+		button:hover { background: #e9ecef; }
+		button.primary { background: #2b8a3e; color: white; border-color: #2b8a3e; }
+		button.primary:hover { background: #237032; }
 		.card { border: 1px solid #ccc; border-radius: 8px; padding: 15px; margin-bottom: 20px; }
-		.active-game { background: #f8f9fa; border-color: #2b8a3e; }
+		.active-game { background: #f8f9fa; border: 2px solid #2b8a3e; }
 		.seat-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
-		table { width: 100%; border-collapse: collapse; margin-top: 10px; }
-		th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+		.manage-grid { display: flex; gap: 20px; flex-wrap: wrap; margin-top: 10px; }
+		.manage-box { flex: 1; min-width: 250px; padding: 10px; background: #f8f9fa; border-radius: 6px; }
+		.table-wrap { overflow-x: auto; }
+		table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; white-space: nowrap; }
+		th, td { border: 1px solid #ddd; padding: 8px 10px; text-align: center; }
+		th { background: #f1f3f5; }
+		td:first-child, th:first-child { text-align: left; position: sticky; left: 0; background: #fff; z-index: 1; }
+		th:first-child { background: #f1f3f5; }
+		tfoot td { font-weight: bold; background: #f8f9fa !important; border-top: 2px solid #999; }
+		.hidden { display: none; }
+		.winner-cell { font-weight: bold; color: #2b8a3e; }
 	</style>
 </head>
 <body>
 
-	<!-- Active Games Section (Appears automatically when a game is in progress) -->
+	<!-- Top Action Bar -->
+	<div style="margin-bottom: 15px;">
+		<button id="toggle-manage-btn" type="button">+ Add Player / Commander</button>
+	</div>
+
+	<!-- Collapsible Add Player / Commander Section -->
+	<div id="manage-panel" class="card hidden">
+		<h2 style="margin-top: 0;">Manage Pod Roster & Decks</h2>
+		<div class="manage-grid">
+			<div class="manage-box">
+				<h3>Add New Player</h3>
+				<form id="add-player-form">
+					<input type="text" id="new-player-name" placeholder="Player Name" required>
+					<button type="submit" class="primary">Add Player</button>
+				</form>
+			</div>
+			<div class="manage-box">
+				<h3>Add New Commander</h3>
+				<form id="add-deck-form">
+					<select id="deck-player-select" required>
+						<option value="">-- Select Player --</option>
+					</select>
+					<input type="text" id="new-commander-name" placeholder="Commander Name" required>
+					<button type="submit" class="primary">Add Commander</button>
+				</form>
+			</div>
+		</div>
+	</div>
+
+	<!-- Active Games Section -->
 	<div id="active-games-container"></div>
 
 	<!-- Step 1: Start Game Form -->
 	<div class="card">
-		<h2>Start New Game</h2>
+		<h2 style="margin-top: 0;">Start New Game</h2>
 		<form id="start-game-form">
-			<label>Year: <input type="number" id="year" value="2026" required style="width: 80px;"></label>
+			<label>Year: <input type="number" id="year" value="2026" required style="width: 85px;"></label>
 			<div id="seats-container"></div>
-			<button type="submit">Start Game (Save Turn Order)</button>
+			<button type="submit" class="primary">Start Game (Save Turn Order)</button>
 		</form>
 	</div>
 
-	<!-- Stats Dashboard -->
+	<!-- Table 1: Overall Stats -->
 	<div class="card">
-		<h2>Overall Player Stats</h2>
-		<table id="stats-table">
-			<thead><tr><th>Player</th><th>Games</th><th>Wins</th><th>Win %</th></tr></thead>
-			<tbody></tbody>
-		</table>
+		<h2 style="margin-top: 0;">Overall Player & Seat Stats</h2>
+		<div class="table-wrap">
+			<table id="overall-table">
+				<thead>
+					<tr>
+						<th rowspan="2">Player</th>
+						<th colspan="3">Overall</th>
+						<th colspan="3">Seat 1</th>
+						<th colspan="3">Seat 2</th>
+						<th colspan="3">Seat 3</th>
+						<th colspan="3">Seat 4</th>
+					</tr>
+					<tr>
+						<th>Games</th><th>Wins</th><th>Win %</th>
+						<th>Games</th><th>Wins</th><th>Win %</th>
+						<th>Games</th><th>Wins</th><th>Win %</th>
+						<th>Games</th><th>Wins</th><th>Win %</th>
+						<th>Games</th><th>Wins</th><th>Win %</th>
+					</tr>
+				</thead>
+				<tbody></tbody>
+				<tfoot></tfoot>
+			</table>
+		</div>
+	</div>
+
+	<!-- Table 2: Games Log -->
+	<div class="card">
+		<h2 style="margin-top: 0;">Games Log</h2>
+		<div class="table-wrap">
+			<table id="games-table">
+				<thead>
+					<tr>
+						<th>Game #</th>
+						<th>Year</th>
+						<th>Seat 1</th>
+						<th>Seat 2</th>
+						<th>Seat 3</th>
+						<th>Seat 4</th>
+						<th>Winner</th>
+					</tr>
+				</thead>
+				<tbody></tbody>
+			</table>
+		</div>
 	</div>
 
 	<script src="app.js"></script>
