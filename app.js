@@ -269,6 +269,7 @@ async function recordWinner(gameId, winningSeatId) {
 async function cancelGame(gameId) {
 	if (!confirm('Delete this unfinished game?')) return;
 	await db.from('games').delete().eq('id', gameId);
+	await db.rpc('reset_game_number_seq');
 	refreshDashboard();
 }
 function formatPct(wins, games) {
@@ -555,7 +556,7 @@ function renderPlayerDeepDive(rows) {
 		.filter(d => d.player_id === selectedPlayerId && d.is_active)
 		.map(d => ({ name: d.commander, lastGame: allTimeLatestByDeck[d.id] || 0 }))
 		.sort((a, b) => a.lastGame - b.lastGame)
-		.slice(0, 3);
+		.slice(0, 5);
 
 	const dustyRowsHtml = dustyDecks.length > 0
 		? dustyDecks.map(d => {
@@ -753,6 +754,7 @@ async function deleteLatestGame(gameId, gameNum) {
 	if (!confirm(`Delete Game #${gameNum}? This cannot be undone.`)) return;
 	const { error } = await db.from('games').delete().eq('id', gameId);
 	if (error) return alert('Error deleting game: ' + error.message);
+	await db.rpc('reset_game_number_seq');
 	refreshDashboard();
 }
 
