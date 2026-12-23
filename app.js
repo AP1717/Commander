@@ -304,8 +304,11 @@ async function cancelGame(gameId) {
 	if (!ensurePodPin()) return;
 	if (!confirm('Delete this unfinished game?')) return;
 
-	const { error } = await db.from('games').delete().eq('id', gameId);
+	const { data, error } = await db.from('games').delete().eq('id', gameId).select();
 	if (error) return handleDbError(error, 'canceling game');
+	if (!data || data.length === 0) {
+		return handleDbError({ message: 'Invalid Pod PIN' }, 'canceling game');
+	}
 
 	await db.rpc('reset_game_number_seq');
 	refreshDashboard();
@@ -792,8 +795,11 @@ async function deleteLatestGame(gameId, gameNum) {
 	if (!ensurePodPin()) return;
 	if (!confirm(`Delete Game #${gameNum}? This cannot be undone.`)) return;
 
-	const { error } = await db.from('games').delete().eq('id', gameId);
+	const { data, error } = await db.from('games').delete().eq('id', gameId).select();
 	if (error) return handleDbError(error, 'deleting game');
+	if (!data || data.length === 0) {
+		return handleDbError({ message: 'Invalid Pod PIN' }, 'deleting game');
+	}
 
 	await db.rpc('reset_game_number_seq');
 	refreshDashboard();
@@ -891,8 +897,11 @@ document.getElementById('edit-game-form').addEventListener('submit', async (e) =
 	const { error: gErr } = await db.from('games').update({ year }).eq('id', gameId);
 	if (gErr) return handleDbError(gErr, 'updating game');
 
-	const { error: delErr } = await db.from('game_seats').delete().eq('game_id', gameId);
+	const { data: delData, error: delErr } = await db.from('game_seats').delete().eq('game_id', gameId).select();
 	if (delErr) return handleDbError(delErr, 'updating seats');
+	if (!delData || delData.length === 0) {
+		return handleDbError({ message: 'Invalid Pod PIN' }, 'updating seats');
+	}
 
 	const { error: insErr } = await db.from('game_seats').insert(newSeats);
 	if (insErr) return handleDbError(insErr, 'saving updated seats');
