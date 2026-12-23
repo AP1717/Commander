@@ -1,6 +1,36 @@
 const SUPABASE_URL = 'https://suzmedivpzwgecbhgbks.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_EU98MMH1xKJ2CVgFaH8iag_qJPYPDXr';
-const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+let podPin = localStorage.getItem('pod_pin') || '';
+let db = createDbClient(podPin);
+
+function createDbClient(pin) {
+	return supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
+		global: { headers: { 'x-pod-pin': pin } }
+	});
+}
+
+function ensurePodPin() {
+	if (!podPin) {
+		const entered = prompt('Enter the Pod Admin PIN for this action:');
+		if (!entered) return false;
+		podPin = entered.trim();
+		localStorage.setItem('pod_pin', podPin);
+		db = createDbClient(podPin);
+	}
+	return true;
+}
+
+function handleDbError(error, actionLabel) {
+	if (error && error.message && (error.message.includes('row-level security') || error.message.includes('Invalid Pod PIN'))) {
+		localStorage.removeItem('pod_pin');
+		podPin = '';
+		db = createDbClient('');
+		alert('Incorrect Pod PIN. Please try again.');
+	} else if (error) {
+		alert(`Error ${actionLabel}: ${error.message}`);
+	}
+}
 
 let allPlayers = [];
 let allDecks = [];
@@ -87,12 +117,14 @@ function renderManageDecksForPlayer(playerId) {
 
 document.getElementById('add-player-form').addEventListener('submit', async (e) => {
 	e.preventDefault();
+	if (!ensurePodPin()) return;
+
 	const nameInput = document.getElementById('new-player-name');
 	const name = nameInput.value.trim();
 	if (!name) return;
 
 	const { error } = await db.from('players').insert([{ name }]);
-	if (error) return alert('Error adding player: ' + error.message);
+	if (error) return handleDbError(error, 'adding player');
 
 	nameInput.value = '';
 	await fetchRoster();
@@ -101,11 +133,13 @@ document.getElementById('add-player-form').addEventListener('submit', async (e) 
 });
 
 async function renamePlayer(playerId, oldName) {
+	if (!ensurePodPin()) return;
+
 	const newName = prompt('Enter new player name:', oldName);
 	if (!newName || newName.trim() === '' || newName.trim() === oldName) return;
 
 	const { error } = await db.from('players').update({ name: newName.trim() }).eq('id', playerId);
-	if (error) return alert('Error renaming player: ' + error.message);
+	if (error) return handleDbError(error, 'renaming player');
 
 	await fetchRoster();
 	buildSeatInputs();
@@ -267,8 +301,12 @@ async function recordWinner(gameId, winningSeatId) {
 }
 
 async function cancelGame(gameId) {
+	if (!ensurePodPin()) return;
 	if (!confirm('Delete this unfinished game?')) return;
-	await db.from('games').delete().eq('id', gameId);
+
+	const { error } = await db.from('games').delete().eq('id', gameId);
+	if (error) return handleDbError(error, 'canceling game');
+
 	await db.rpc('reset_game_number_seq');
 	refreshDashboard();
 }
@@ -751,14 +789,19 @@ function renderGamesTable(rows) {
 }
 
 async function deleteLatestGame(gameId, gameNum) {
+	if (!ensurePodPin()) return;
 	if (!confirm(`Delete Game #${gameNum}? This cannot be undone.`)) return;
+
 	const { error } = await db.from('games').delete().eq('id', gameId);
-	if (error) return alert('Error deleting game: ' + error.message);
+	if (error) return handleDbError(error, 'deleting game');
+
 	await db.rpc('reset_game_number_seq');
 	refreshDashboard();
 }
 
 function openEditGameModal(gameId) {
+	if (!ensurePodPin()) return;
+
 	const gameRows = allStatsRows.filter(r => r.game_id === gameId);
 	if (gameRows.length === 0) return;
 
@@ -814,6 +857,8 @@ document.getElementById('close-edit-modal').addEventListener('click', () => {
 
 document.getElementById('edit-game-form').addEventListener('submit', async (e) => {
 	e.preventDefault();
+	if (!ensurePodPin()) return;
+
 	const gameId = document.getElementById('edit-game-id').value;
 	const year = parseInt(document.getElementById('edit-game-year').value);
 	const winnerRadio = document.querySelector('input[name="edit-winner"]:checked');
@@ -844,13 +889,13 @@ document.getElementById('edit-game-form').addEventListener('submit', async (e) =
 	if (!newSeats.some(s => s.is_winner)) return alert('The selected winner must be in an occupied seat.');
 
 	const { error: gErr } = await db.from('games').update({ year }).eq('id', gameId);
-	if (gErr) return alert('Error updating game: ' + gErr.message);
+	if (gErr) return handleDbError(gErr, 'updating game');
 
 	const { error: delErr } = await db.from('game_seats').delete().eq('game_id', gameId);
-	if (delErr) return alert('Error updating seats: ' + delErr.message);
+	if (delErr) return handleDbError(delErr, 'updating seats');
 
 	const { error: insErr } = await db.from('game_seats').insert(newSeats);
-	if (insErr) return alert('Error saving updated seats: ' + insErr.message);
+	if (insErr) return handleDbError(insErr, 'saving updated seats');
 
 	document.getElementById('edit-game-modal').classList.add('hidden');
 	refreshDashboard();
